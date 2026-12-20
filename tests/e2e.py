@@ -6,7 +6,7 @@
 普通の置き場（tests/serve_local.sh <ポート>・合言葉 localtest・AI の窓口の合言葉 testtoken123）も --plain で:
   ログイン → 不適合を1件 → AI の窓口（?api=mcp）を合言葉あり・なしで → MCP のブリッジ（kzesei_mcp.php）を stdio で
   --ai を付けると、普通の置き場で AI のなぜの候補を出して1つ採る（serve_local.sh を KZ_TEST_AI つきで起動しておく）
-  /usr/bin/python3 tests/e2e.py [デモの URL] [--plain 普通の URL] [--ai]
+  /usr/bin/python3 tests/e2e.py [デモの URL] [--plain 普通の URL] [--ai] [--demo-ai]
 撮影は outputs/shots/e2e_*.png。
 """
 import json
@@ -22,7 +22,8 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 argv = sys.argv[1:]
 AI = "--ai" in argv
-argv = [a for a in argv if a != "--ai"]
+DEMO_AI = "--demo-ai" in argv   # デモに AI を設定してあるとき（proto の公開デモ）
+argv = [a for a in argv if a not in ("--ai", "--demo-ai")]
 PLAIN = None
 if "--plain" in argv:
     i = argv.index("--plain"); PLAIN = argv[i + 1]; del argv[i:i + 2]
@@ -146,7 +147,15 @@ with sync_playwright() as p:
         page.wait_for_load_state()
     check("5段目まで入る", page.locator(".wnode .lvl:has-text('なぜ5')").count(), 1)
     check("5段目には「＋ この下のなぜ」が無い", page.locator(".wnode:has(input[value='深さ5']) button:has-text('＋ この下のなぜ')").count(), 0)
-    check("AI の設定が無いときは AI のボタンが無い", page.locator("button:has-text('AI')").count(), 0)
+    if DEMO_AI:
+        check("デモの AI のボタンが出る", page.locator("button:has-text('AI')").count() >= 1, True)
+        page.locator("button:has-text('AI')").first.click(); page.wait_for_load_state(timeout=180000)
+        body = page.inner_text("body")
+        print("    AI の結果:", " ".join(l for l in body.splitlines() if "候補" in l)[:200])
+        check("AI の候補でエラーが出ない", any(w in body for w in ("失敗", "エラー", "できませんでした")), False)
+        page.goto(page.url); page.wait_for_load_state()
+    else:
+        check("AI の設定が無いときは AI のボタンが無い", page.locator("button:has-text('AI')").count(), 0)
     shot(page, "why")
 
     print("■ 是正処置と期限")
