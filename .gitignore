@@ -1,0 +1,5 @@
+outputs/
+*.sqlite
+kzesei_data/
+public/kzesei_config.php
+__pycache__/

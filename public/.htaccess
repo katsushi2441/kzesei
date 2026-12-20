@@ -1,0 +1,6 @@
+# heteml など、PHP のバージョンを .htaccess で選ぶサーバーではここで PHP 8 を指定する（サーバーの書式に合わせる）
+# AddHandler php-script .php
+DirectoryIndex kzesei.php
+<FilesMatch "(_config\.php|\.sqlite.*|_calc\.php|_tools\.php)$">
+Require all denied
+</FilesMatch>

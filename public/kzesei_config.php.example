@@ -1,0 +1,20 @@
+<?php
+/** Kurage 是正処置・なぜなぜ分析台帳 の設定。このファイルを kzesei_config.php という名前で、kzesei.php と同じ場所に置く。 */
+define('KZ_ORG_NAME', '株式会社サンプル');               // 画面と印刷に出す会社の名前
+define('KZ_PASS', 'ここを長い合言葉に変える');           // 入る合言葉（空のままでは入れない）
+
+// AI の下書き（なぜの候補）。空なら AI のボタンは出ない（docs/02_ai_mcp.md）。採るかどうかは人が決める。
+// 社内のローカル LLM（OpenAI 互換の chat/completions）を使うとき:
+//   define('KZ_AI_PROVIDER', 'local');
+//   define('KZ_AI_URL', 'http://社内のサーバー:11434/v1/chat/completions');
+//   define('KZ_AI_MODEL', 'gemma3:12b');
+// Claude API を使うとき（不適合の記録の一部が Anthropic に送られる）:
+//   define('KZ_AI_PROVIDER', 'claude');
+//   define('KZ_AI_KEY', 'sk-ant-...');
+//   define('KZ_AI_MODEL', 'claude-opus-5-5');
+define('KZ_AI_PROVIDER', '');
+define('KZ_AI_URL', '');
+define('KZ_AI_KEY', '');
+define('KZ_AI_MODEL', '');
+
+define('KZ_API_TOKEN', '');                              // AI（MCP）の窓口の合言葉。空なら窓口は閉じている（docs/02_ai_mcp.md）
