@@ -144,5 +144,22 @@ $cc = kz_chart_calc(kz_one('SELECT * FROM charts WHERE id = ?', array($cid)));
 near('台帳の管理図：X̄ の UCL', $cc['limits']['x_ucl'], 5.506667, 1e-5);
 ok('台帳の管理図：印なし（3群とも限界の内）', $cc['signals'], array());
 
+echo "■ 使っている台帳に足りない列を足す（新しい版に入れ替えたとき）\n";
+$old = new PDO('sqlite::memory:', null, null, array(PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC));
+$old->exec('PRAGMA foreign_keys=ON');
+$old->exec("CREATE TABLE ncr (id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
+$old->exec("INSERT INTO ncr (no, kind, title, created_at, updated_at) VALUES ('NC-2026-001', 'claim', '前の版の記録', '2026-01-01', '2026-01-01')");
+$old->exec("CREATE TABLE whys (id INTEGER PRIMARY KEY AUTOINCREMENT, level INTEGER NOT NULL, text TEXT NOT NULL)");
+// 今の版の CREATE 文（public/kzesei.php の kz_db の中のもの）をそのまま流す
+preg_match_all("/kz_table\(\\\$db, '(CREATE TABLE IF NOT EXISTS (?:ncr|whys) .*?\))'\);/s", file_get_contents($root . '/public/kzesei.php'), $mm);
+foreach ($mm[1] as $sql) kz_table($old, stripslashes($sql));
+$cols = fn(string $t) => array_column($old->query("PRAGMA table_info($t)")->fetchAll(), 'name');
+ok('CREATE 文を2つ（ncr・whys）読めた', count($mm[1]), 2);
+ok('ncr に status・d8_note・approved_by が足された', count(array_intersect(array('status', 'd8_note', 'approved_by', 'verify_ok'), $cols('ncr'))), 4);
+ok('前の版の記録は残り、status は既定の open', $old->query("SELECT title, status FROM ncr")->fetch(), array('title' => '前の版の記録', 'status' => 'open'));
+ok('whys に参照の列 ncr_id・parent_id と is_root が足された', count(array_intersect(array('ncr_id', 'parent_id', 'is_root', 'sort'), $cols('whys'))), 4);
+kz_table($old, stripslashes($mm[1][0]));
+ok('2回流しても列は増えない', count($cols('ncr')), count(array_unique($cols('ncr'))));
+
 echo "\n" . ($bad ? 'NG ' . count($bad) . ' / ' . $n . "\n  " . implode("\n  ", $bad) : 'すべて OK（' . $n . ' 件）') . "\n";
 exit($bad ? 1 : 0);

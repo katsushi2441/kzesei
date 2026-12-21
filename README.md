@@ -7,7 +7,6 @@
 - MIT License / 株式会社エクスブリッジ
 - デモ: https://proto.exbridge.jp/kzesei/
 - 導入版（kappstore）: https://kappstore.exbridge.jp/app.php?id=ff4c2af55efb428a
-- デモ: https://proto.exbridge.jp/kzesei/
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
 - AI（なぜの候補・Claude などから読む MCP）: [docs/02_ai_mcp.md](docs/02_ai_mcp.md)
 - 計算と書式の決まり: [docs/03_hinshitsu.md](docs/03_hinshitsu.md)（出どころ: [data/NOTICE.md](data/NOTICE.md)）

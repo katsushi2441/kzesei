@@ -99,6 +99,24 @@ function kz_demo_sweep(): void
 {
     foreach (glob(KZ_DATA_DIR . '/demo/*', GLOB_ONLYDIR) ?: array() as $d) if (filemtime($d) < time() - 86400 * 2) kz_rmtree($d);
 }
+/** CREATE TABLE を流し、使っている台帳に足りない列があれば ALTER TABLE … ADD COLUMN で足す（新しい版で項目を足したとき、入れ替えるだけで使えるように。ほかの Kurage の台帳と同じ考え方） */
+function kz_table(PDO $db, string $sql): void
+{
+    $db->exec($sql);
+    if (!preg_match('/CREATE TABLE IF NOT EXISTS (\w+) \((.*)\)\s*$/s', $sql, $m)) return;
+    $have = array_column($db->query('PRAGMA table_info(' . $m[1] . ')')->fetchAll(), 'name');
+    $parts = array(); $depth = 0; $cur = '';
+    foreach (str_split($m[2]) as $ch) { if ($ch === '(') $depth++; if ($ch === ')') $depth--; if ($ch === ',' && $depth === 0) { $parts[] = $cur; $cur = ''; continue; } $cur .= $ch; }
+    $parts[] = $cur;
+    foreach ($parts as $def) {
+        $def = trim(preg_replace('/\s+/', ' ', $def));
+        if (!preg_match('/^(\w+) (\w+)(.*)$/', $def, $c) || in_array($c[1], $have, true) || stripos($def, 'PRIMARY KEY') !== false) continue;
+        $rest = $c[3];
+        if (stripos($rest, 'REFERENCES') !== false) $rest = preg_replace('/NOT NULL/i', '', $rest);            // 参照の列は既定が NULL でないと足せない
+        elseif (stripos($rest, 'NOT NULL') !== false && stripos($rest, 'DEFAULT') === false) $rest .= strtoupper($c[2]) === 'INTEGER' ? ' DEFAULT 0' : " DEFAULT ''";
+        $db->exec('ALTER TABLE ' . $m[1] . ' ADD COLUMN ' . $c[1] . ' ' . $c[2] . ' ' . trim($rest));
+    }
+}
 function kz_db(): PDO
 {
     static $db = null;
@@ -106,22 +124,22 @@ function kz_db(): PDO
     $path = kz_dir() . '/kzesei.sqlite'; $new = !is_file($path);
     $db = new PDO('sqlite:' . $path, null, null, array(PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC));
     $db->exec('PRAGMA journal_mode=' . (KZ_DEMO ? 'DELETE' : 'WAL') . '; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
-    $db->exec('CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)');
-    $db->exec('CREATE TABLE IF NOT EXISTS ncr (id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT \'open\', title TEXT NOT NULL,
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS ncr (id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT \'open\', title TEXT NOT NULL,
         found_on TEXT, found_by TEXT, place TEXT, product TEXT, customer TEXT, qty TEXT, description TEXT, reply_due TEXT, team TEXT,
         containment TEXT, contain_on TEXT, contain_by TEXT, consequence TEXT, escape_cause TEXT, root_cause TEXT, similar TEXT,
         verify_due TEXT, verify_on TEXT, verify_by TEXT, verify_result TEXT, verify_ok INTEGER, horizontal TEXT, risk_update TEXT, qms_change TEXT,
         closed_on TEXT, approved_by TEXT, d8_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
-    $db->exec('CREATE TABLE IF NOT EXISTS whys (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER NOT NULL REFERENCES ncr(id) ON DELETE CASCADE, parent_id INTEGER REFERENCES whys(id) ON DELETE CASCADE, level INTEGER NOT NULL, text TEXT NOT NULL, cat TEXT, is_root INTEGER NOT NULL DEFAULT 0, from_ai INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)');
-    $db->exec('CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER NOT NULL REFERENCES ncr(id) ON DELETE CASCADE, what TEXT NOT NULL, owner TEXT, due TEXT, done_on TEXT, sort INTEGER NOT NULL DEFAULT 0)');
-    $db->exec('CREATE TABLE IF NOT EXISTS fish (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER REFERENCES ncr(id) ON DELETE SET NULL, title TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
-    $db->exec('CREATE TABLE IF NOT EXISTS fish_items (id INTEGER PRIMARY KEY AUTOINCREMENT, fish_id INTEGER NOT NULL REFERENCES fish(id) ON DELETE CASCADE, cat TEXT NOT NULL, text TEXT NOT NULL, sub INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)');
-    $db->exec('CREATE TABLE IF NOT EXISTS fmea (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, process TEXT, team TEXT, made_on TEXT, rev TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
-    $db->exec('CREATE TABLE IF NOT EXISTS fmea_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, fmea_id INTEGER NOT NULL REFERENCES fmea(id) ON DELETE CASCADE, step TEXT, mode TEXT NOT NULL, effect TEXT, s INTEGER, cause TEXT, o INTEGER, prevent TEXT, detect TEXT, d INTEGER,
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS whys (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER NOT NULL REFERENCES ncr(id) ON DELETE CASCADE, parent_id INTEGER REFERENCES whys(id) ON DELETE CASCADE, level INTEGER NOT NULL, text TEXT NOT NULL, cat TEXT, is_root INTEGER NOT NULL DEFAULT 0, from_ai INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER NOT NULL REFERENCES ncr(id) ON DELETE CASCADE, what TEXT NOT NULL, owner TEXT, due TEXT, done_on TEXT, sort INTEGER NOT NULL DEFAULT 0)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS fish (id INTEGER PRIMARY KEY AUTOINCREMENT, ncr_id INTEGER REFERENCES ncr(id) ON DELETE SET NULL, title TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS fish_items (id INTEGER PRIMARY KEY AUTOINCREMENT, fish_id INTEGER NOT NULL REFERENCES fish(id) ON DELETE CASCADE, cat TEXT NOT NULL, text TEXT NOT NULL, sub INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS fmea (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, process TEXT, team TEXT, made_on TEXT, rev TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS fmea_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, fmea_id INTEGER NOT NULL REFERENCES fmea(id) ON DELETE CASCADE, step TEXT, mode TEXT NOT NULL, effect TEXT, s INTEGER, cause TEXT, o INTEGER, prevent TEXT, detect TEXT, d INTEGER,
         action TEXT, owner TEXT, due TEXT, done_on TEXT, s2 INTEGER, o2 INTEGER, d2 INTEGER, sort INTEGER NOT NULL DEFAULT 0)');
-    $db->exec('CREATE TABLE IF NOT EXISTS charts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, kind TEXT NOT NULL, unit TEXT, base_n INTEGER NOT NULL DEFAULT 0, rules TEXT NOT NULL DEFAULT \'1,2,3\', note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
-    $db->exec('CREATE TABLE IF NOT EXISTS chart_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, chart_id INTEGER NOT NULL REFERENCES charts(id) ON DELETE CASCADE, seq INTEGER NOT NULL, label TEXT, vals TEXT, n INTEGER, d INTEGER)');
-    $db->exec('CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, cat TEXT NOT NULL, status TEXT NOT NULL DEFAULT \'request\', title TEXT NOT NULL, product TEXT, process TEXT, reason TEXT, content TEXT,
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS charts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, kind TEXT NOT NULL, unit TEXT, base_n INTEGER NOT NULL DEFAULT 0, rules TEXT NOT NULL DEFAULT \'1,2,3\', note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS chart_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, chart_id INTEGER NOT NULL REFERENCES charts(id) ON DELETE CASCADE, seq INTEGER NOT NULL, label TEXT, vals TEXT, n INTEGER, d INTEGER)');
+    kz_table($db, 'CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, cat TEXT NOT NULL, status TEXT NOT NULL DEFAULT \'request\', title TEXT NOT NULL, product TEXT, process TEXT, reason TEXT, content TEXT,
         requested_by TEXT, requested_on TEXT, planned_on TEXT, applied_on TEXT, first_check TEXT, first_on TEXT, first_by TEXT, first_ok INTEGER, customer_notice TEXT, approved_by TEXT, approved_on TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
     $db->exec('CREATE INDEX IF NOT EXISTS w_ncr ON whys(ncr_id); CREATE INDEX IF NOT EXISTS a_ncr ON actions(ncr_id); CREATE INDEX IF NOT EXISTS fi_f ON fish_items(fish_id); CREATE INDEX IF NOT EXISTS fr_f ON fmea_rows(fmea_id); CREATE INDEX IF NOT EXISTS cr_c ON chart_rows(chart_id)');
     if ($new && KZ_DEMO) kz_demo_seed($db);
