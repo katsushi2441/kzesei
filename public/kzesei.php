@@ -315,7 +315,7 @@ function kz_foot(): void
 }
 function kz_csrf(): string { if (empty($_SESSION['kz_csrf'])) $_SESSION['kz_csrf'] = bin2hex(random_bytes(16)); return '<input type="hidden" name="csrf" value="' . h($_SESSION['kz_csrf']) . '">'; }
 function kz_csrf_ok(): bool { return isset($_SESSION['kz_csrf'], $_POST['csrf']) && hash_equals((string)$_SESSION['kz_csrf'], (string)$_POST['csrf']); }
-function kz_in(): bool { return KZ_DEMO || !empty($_SESSION['kz_in']); }
+function kz_in(): bool { return KZ_DEMO || ($_SESSION['kz_in'] ?? '') === KZ_HOME; }   // どの置き場の台帳に入ったかも見る
 function kz_post(): bool { return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'; }
 function kz_go(string $url): void { header('Location: ' . $url, true, 303); }
 function kz_404(): void { http_response_code(404); kz_head('見つかりません｜Kurage 是正処置・なぜなぜ分析台帳'); kz_top(''); echo '<div class="card"><h1>見つかりません</h1><a class="btn" href="' . h(kz_u()) . '">ホームへ</a></div>'; kz_foot(); }
@@ -346,7 +346,10 @@ function kz_status_tag(string $s): string { $c = array('open' => 'ng', 'contain'
 
 /* ================= 入口 ================= */
 if (PHP_SAPI !== 'cli' || getenv('KZ_WEB_TEST')) {
-    session_name('kzesei'); session_start();
+    // 同じドメインに台帳をいくつも置いたとき（会社ごとの置き場など）に、ログインが別の台帳へ通らないよう、Cookie の名前と path を置き場ごとに分ける
+    session_name('kzesei_' . substr(hash('sha256', KZ_HOME), 0, 12));
+    session_set_cookie_params(array('lifetime' => 0, 'path' => rtrim(str_replace('\\', '/', dirname(kz_self())), '/') . '/', 'secure' => kz_https(), 'httponly' => true, 'samesite' => 'Lax'));
+    session_start();
     $p = (string)($_GET['p'] ?? '');
     if (($_GET['api'] ?? '') === 'mcp') { kz_api_mcp(); exit; }
     if ($p === 'login' || !kz_in()) { kz_page_login(); exit; }
@@ -382,7 +385,7 @@ function kz_page_login(): void
 {
     $err = '';
     if (kz_post()) {
-        if (KZ_PASS !== '' && hash_equals((string)KZ_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['kz_in'] = 1; kz_go(kz_u()); return; }
+        if (KZ_PASS !== '' && hash_equals((string)KZ_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['kz_in'] = KZ_HOME; kz_go(kz_u()); return; }
         $err = KZ_PASS === '' ? '合言葉（KZ_PASS）が設定されていません。kzesei_config.php に書いてください。' : '合言葉が違います。';
         usleep(600000);
     }

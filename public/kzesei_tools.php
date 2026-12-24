@@ -225,8 +225,12 @@ function kz_page_fmea(int $id): void
             } catch (InvalidArgumentException $e) { $err = $e->getMessage(); }
         } else {
             $h = array('title' => kz_post_s('title', 200), 'process' => kz_post_s('process', 200), 'team' => kz_post_s('team', 300), 'made_on' => kz_date(kz_post_s('made_on')), 'rev' => kz_post_s('rev', 40), 'note' => kz_post_s('note', 2000));
-            $in = array();
-            foreach ((array)($_POST['r'] ?? array()) as $r) {
+            $in = array(); $post_rows = (array)($_POST['r'] ?? array());
+            if (isset($_POST['rows_json'])) $post_rows = json_decode((string)$_POST['rows_json'], true);
+            // PHP は1回に受け取る欄の数に上限（max_input_vars・初め 1000）があり、超えた分は黙って捨てられる。捨てられたまま保存すると行が消えるので、最後の欄が届いたかを見る
+            if (!is_array($post_rows) || !isset($_POST['form_end'])) { $err = '行が多くて、画面の欄を全部は受け取れませんでした。保存していません（前の記録のままです）。「CSV」で書き出して直し、「CSV で取り込む」で入れてください。'; $post_rows = array(); }
+            foreach ($post_rows as $r) {
+                if (!is_array($r)) continue;
                 $x = array(); foreach (array_keys(kz_fmea_cols()) as $k) $x[$k] = mb_substr(trim((string)($r[$k] ?? '')), 0, 1000);
                 if ($x['mode'] === '') continue;
                 foreach (array('s', 'o', 'd', 's2', 'o2', 'd2') as $k) { if ($x[$k] === '') { $x[$k] = null; continue; } $v = mb_convert_kana($x[$k], 'n', 'UTF-8'); if (!ctype_digit($v) || (int)$v < 1 || (int)$v > 10) { $err = '「' . $x['mode'] . '」の ' . kz_fmea_cols()[$k] . ' は 1〜10 の整数で入れてください。'; } $x[$k] = (int)$v; }
@@ -241,13 +245,13 @@ function kz_page_fmea(int $id): void
                 kz_fmea_save_rows($id, $in); $db->commit();
                 kz_flash('保存しました。'); kz_go(kz_u('fmea', array('id' => $id))); return;
             }
-            $f = $h + array('id' => $id); $rows = $in;
+            $f = $h + array('id' => $id); if ($in) $rows = $in;
         }
     }
     $f = $f ?? array('title' => '', 'process' => '', 'team' => '', 'made_on' => kz_today(), 'rev' => '', 'note' => '');
     kz_head(($id ? $f['title'] : 'FMEA を作る') . '｜FMEA'); kz_top('fmeas');
     echo '<p class="mut" style="margin:4px 0"><a href="' . h(kz_u('fmeas')) . '">← FMEA の一覧</a></p>' . kz_msgs($msg, $err);
-    echo '<form method="post">' . kz_csrf() . '<div class="card"><div class="bar"><h1 style="margin:0">' . ($id ? h($f['title']) : 'FMEA を作る') . '</h1><span style="flex:1"></span>'
+    echo '<form method="post" id="fmea_form">' . kz_csrf() . '<div class="card"><div class="bar"><h1 style="margin:0">' . ($id ? h($f['title']) : 'FMEA を作る') . '</h1><span style="flex:1"></span>'
        . ($id ? '<a class="btn sm" href="' . h(kz_u('fmea_print', array('id' => $id))) . '" target="_blank">印刷する</a><a class="btn gray sm" href="' . h(kz_u('csv', array('t' => 'fmea', 'id' => $id))) . '">CSV</a>' : '') . '</div>'
        . '<div class="grid3">' . '<div>' . kz_in_text('FMEA の名前', 'title', $f['title'], 'text', '例：カバー部品 射出成形工程') . '</div><div>' . kz_in_text('工程', 'process', $f['process']) . '</div><div>' . kz_in_text('チーム', 'team', $f['team']) . '</div></div>'
        . '<div class="grid3"><div>' . kz_in_text('作った日', 'made_on', $f['made_on'], 'date') . '</div><div>' . kz_in_text('版', 'rev', $f['rev']) . '</div><div>' . kz_in_text('メモ', 'note', $f['note']) . '</div></div></div>';
@@ -268,7 +272,10 @@ function kz_page_fmea(int $id): void
         }
         echo '</tr>';
     }
-    echo '</table></div><p style="margin-top:12px"><button class="btn">保存</button></p></div></form>';
+    echo '</table></div><p style="margin-top:12px"><button class="btn">保存</button></p></div><input type="hidden" name="form_end" value="1"></form>';
+    // 行の欄を1つの JSON にまとめて送る（欄の数の上限で行が捨てられないように）。JavaScript が動かないときは、そのまま欄ごとに送る
+    echo '<script>document.getElementById("fmea_form").addEventListener("submit",function(e){var f=e.target,o={},x=[];f.querySelectorAll("[name^=\'r[\']").forEach(function(i){var m=/^r\[(\d+)\]\[(\w+)\]$/.exec(i.name);if(!m)return;(o[m[1]]=o[m[1]]||{})[m[2]]=i.value;x.push(i);});'
+       . 'var h=f.querySelector("[name=rows_json]")||document.createElement("input");h.type="hidden";h.name="rows_json";h.value=JSON.stringify(Object.keys(o).map(function(k){return o[k];}));f.appendChild(h);x.forEach(function(i){i.disabled=true;});setTimeout(function(){x.forEach(function(i){i.disabled=false;});},0);});</script>';
     if ($id) {
         echo '<form method="post" enctype="multipart/form-data" class="card noprint">' . kz_csrf() . '<input type="hidden" name="csv_import" value="1"><h2>CSV で取り込む</h2><p class="mut">1行目は見出し（「CSV」で出したときと同じ列の名前）。並びは問いません。RPN の列は読み飛ばします（S・O・D から計算します）。Excel の Shift_JIS の CSV も読めます。</p>'
            . '<input type="file" name="csv" accept=".csv,text/csv"><label class="f" for="csv_text">または貼り付け</label><textarea id="csv_text" name="csv_text" rows="3"></textarea>'
